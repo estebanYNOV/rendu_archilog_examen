@@ -1,0 +1,23 @@
+server:
+  port: 8101
+spring:
+  application:
+    name: member-service
+  datasource:
+    url: jdbc:h2:mem:memberdb
+    driverClassName: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: http://discovery-server:8761/eureka/
+
+spring:
+  kafka:
+    bootstrap-servers: kafka:9092
+

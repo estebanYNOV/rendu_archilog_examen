@@ -1,0 +1,22 @@
+server:
+  port: 8102
+spring:
+  application:
+    name: reservation-service
+  datasource:
+    url: jdbc:h2:mem:reservationdb
+    driverClassName: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: true
+eureka:
+  client:
+    serviceUrl:
+      defaultZone: http://discovery-server:8761/eureka/
+spring:
+  kafka:
+    bootstrap-servers: kafka:9092
+
