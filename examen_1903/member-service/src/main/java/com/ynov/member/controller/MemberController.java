@@ -4,18 +4,23 @@ import com.ynov.member.model.Member;
 import com.ynov.member.model.SubscriptionType;
 import com.ynov.member.repository.MemberRepository;
 import org.springframework.http.ResponseEntity;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @RestController
 @RequestMapping("/members")
 public class MemberController {
     private final MemberRepository memberRepository;
+    private final KafkaTemplate<String, Object> kafkaTemplate;
 
-    public MemberController(MemberRepository memberRepository) {
+    public MemberController(MemberRepository memberRepository, KafkaTemplate<String, Object> kafkaTemplate) {
         this.memberRepository = memberRepository;
+        this.kafkaTemplate = kafkaTemplate;
     }
 
     @GetMapping
@@ -64,8 +69,22 @@ public class MemberController {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         if (!memberRepository.existsById(id)) return ResponseEntity.notFound().build();
+        Map<String, Object> event = Map.of("type", "MEMBER_DELETED", "memberId", id);
+        kafkaTemplate.send("member-events", event);
         memberRepository.deleteById(id);
         return ResponseEntity.noContent().build();
     }
-}
 
+    @KafkaListener(topics = "member-events", groupId = "member-service-group")
+    public void handle(Map<String, Object> event) {
+        if (event == null || event.get("type") == null) return;
+        String type = event.get("type").toString();
+        if ("SUSPEND_MEMBER".equals(type) || "UNSUSPEND_MEMBER".equals(type)) {
+            Long memberId = ((Number) event.get("memberId")).longValue();
+            memberRepository.findById(memberId).ifPresent(m -> {
+                m.setSuspended("SUSPEND_MEMBER".equals(type));
+                memberRepository.save(m);
+            });
+        }
+    }
+}

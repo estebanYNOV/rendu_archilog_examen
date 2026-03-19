@@ -103,5 +103,31 @@ public class ReservationService {
     public List<Reservation> findAll() {
         return reservationRepository.findAll();
     }
-}
 
+    @org.springframework.kafka.annotation.KafkaListener(topics = "room-events", groupId = "reservation-service-group")
+    public void handleRoomEvents(java.util.Map<String, Object> event) {
+        if (event == null || event.get("type") == null) return;
+        if ("ROOM_DELETED".equals(event.get("type"))) {
+            Long roomId = ((Number) event.get("roomId")).longValue();
+            List<Reservation> affected = reservationRepository.findByRoomIdAndStatus(roomId, ReservationStatus.CONFIRMED);
+            for (Reservation r : affected) {
+                r.setStatus(ReservationStatus.CANCELLED);
+                reservationRepository.save(r);
+                Map ev = Map.of("type", "RESERVATION_CANCELLED", "reservationId", r.getId(), "roomId", roomId);
+                kafkaTemplate.send("reservation-events", ev);
+            }
+        }
+    }
+
+    @org.springframework.kafka.annotation.KafkaListener(topics = "member-events", groupId = "reservation-service-group")
+    public void handleMemberEvents(java.util.Map<String, Object> event) {
+        if (event == null || event.get("type") == null) return;
+        if ("MEMBER_DELETED".equals(event.get("type"))) {
+            Long memberId = ((Number) event.get("memberId")).longValue();
+            List<Reservation> affected = reservationRepository.findByMemberIdAndStatus(memberId, ReservationStatus.CONFIRMED);
+            for (Reservation r : affected) {
+                reservationRepository.delete(r);
+            }
+        }
+    }
+}
