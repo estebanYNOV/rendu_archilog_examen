@@ -3,6 +3,7 @@ package com.ynov.reservation.service;
 import com.ynov.reservation.model.Reservation;
 import com.ynov.reservation.model.ReservationStatus;
 import com.ynov.reservation.repository.ReservationRepository;
+import com.ynov.reservation.state.ReservationStateContext;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
@@ -16,10 +17,12 @@ public class ReservationService {
     private final ReservationRepository reservationRepository;
     private final RestTemplate restTemplate = new RestTemplate();
     private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final ReservationStateContext stateContext;
 
     public ReservationService(ReservationRepository reservationRepository, KafkaTemplate<String, Object> kafkaTemplate) {
         this.reservationRepository = reservationRepository;
         this.kafkaTemplate = kafkaTemplate;
+        this.stateContext = new ReservationStateContext(reservationRepository, kafkaTemplate);
     }
 
     public Reservation create(Reservation r) {
@@ -60,11 +63,10 @@ public class ReservationService {
 
     public Reservation cancel(Long id) {
         Reservation res = reservationRepository.findById(id).orElseThrow();
-        res.setStatus(ReservationStatus.CANCELLED);
-        reservationRepository.save(res);
-        Map event = Map.of("type", "RESERVATION_CANCELLED", "reservationId", res.getId(), "memberId", res.getMemberId(), "roomId", res.getRoomId());
-        kafkaTemplate.send("reservation-events", event);
+        // delegate to state context
+        stateContext.cancel(res);
 
+        // After state transition, check if member should be unsuspended
         List memberActive = reservationRepository.findByMemberIdAndStatus(res.getMemberId(), ReservationStatus.CONFIRMED);
         String memberUrl = "http://member-service:8101/members/" + res.getMemberId();
         Map member = restTemplate.getForObject(memberUrl, Map.class);
@@ -76,16 +78,14 @@ public class ReservationService {
             }
         }
 
-        return res;
+        return reservationRepository.findById(id).orElseThrow();
     }
 
     public Reservation complete(Long id) {
         Reservation res = reservationRepository.findById(id).orElseThrow();
-        res.setStatus(ReservationStatus.COMPLETED);
-        reservationRepository.save(res);
-        Map event = Map.of("type", "RESERVATION_COMPLETED", "reservationId", res.getId(), "memberId", res.getMemberId(), "roomId", res.getRoomId());
-        kafkaTemplate.send("reservation-events", event);
+        stateContext.complete(res);
 
+        // After state transition, same unsuspend logic
         List memberActive = reservationRepository.findByMemberIdAndStatus(res.getMemberId(), ReservationStatus.CONFIRMED);
         String memberUrl = "http://member-service:8101/members/" + res.getMemberId();
         Map member = restTemplate.getForObject(memberUrl, Map.class);
@@ -97,7 +97,7 @@ public class ReservationService {
             }
         }
 
-        return res;
+        return reservationRepository.findById(id).orElseThrow();
     }
 
     public List<Reservation> findAll() {
